@@ -1,7 +1,7 @@
 # 构建与发布
 
 推送 tag 后，[Release 工作流](../.github/workflows/release.yml) 会构建以下产物，
-全部成功后发布到对应的 GitHub Release，并附上 `SHA256SUMS`。
+全部成功后创建 GitHub Release 草稿，并附上 `SHA256SUMS`。
 
 | 平台 | 文件 | 使用方法 |
 | --- | --- | --- |
@@ -80,13 +80,13 @@ LOAD 段及 RELRO 末尾满足 16 KB 页面对齐。
 3. 创建并推送 tag，例如：
 
    ```sh
-   git tag -a v0.1.0 -m 'NekoDash 0.1.0'
-   git push origin v0.1.0
+   git tag -a v1.0.0 -m 'NekoDash 1.0.0'
+   git push origin v1.0.0
    ```
 
 所有 tag 都会触发构建，建议用 `v<package.version>` 命名。
-Release 先以草稿创建，上传五个平台产物和校验文件后发布。
-如果上传中断，可以在 Actions 中重跑失败任务。
+上传五个平台产物和校验文件后，工作流检查附件并保留草稿，供人工审核和发布。
+如果上传中断，可以在 Actions 中重跑失败任务。重跑时不会替换已公开版本的附件。
 
 在 **Actions → Release → Run workflow** 中也可以手动验证构建，
 完成后从该次运行的 Artifacts 下载产物。手动运行只保存构建产物。

@@ -1,8 +1,8 @@
 {
   "name": "NekoDash",
   "id": "io.github.nekodash.panel",
-  "version": "0.1.5",
-  "build": 16777477,
+  "version": "1.0.0",
+  "build": 16842752,
   "icon": {
     "macos": "assets/icons/app-1024.png",
     "linux": "assets/icons/app-1024.png",

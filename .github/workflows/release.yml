@@ -134,7 +134,8 @@ jobs:
           compression-level: 0
           retention-days: 14
 
-  publish:
+  draft:
+    name: Draft release
     if: github.event_name == 'push'
     needs: [desktop, android]
     runs-on: ubuntu-24.04
@@ -156,14 +157,23 @@ jobs:
           test -s NekoDash-android-arm64-v8a.apk
           sha256sum NekoDash-* > SHA256SUMS
           sha256sum --check SHA256SUMS
-      - name: Publish release
+      - name: Create or update draft release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          if ! gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+          if draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft'); then
+            if [[ "$draft" != true ]]; then
+              echo "::error::Refusing to replace assets on a published release"
+              exit 1
+            fi
+          else
             gh release create "$RELEASE_TAG" --verify-tag --draft --title "$RELEASE_TAG" --generate-notes
           fi
-          gh release upload "$RELEASE_TAG" dist/* --clobber
-          gh release edit "$RELEASE_TAG" --draft=false
+          assets=(dist/*)
+          gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          gh release view "$RELEASE_TAG" --json isDraft,assets > release.json
+          jq -e --args '.isDraft and
+            (([.assets[] | select(.state == "uploaded" and .size > 0) | .name] | sort)
+              == ($ARGS.positional | sort))' "${assets[@]##*/}" < release.json
