@@ -1,28 +1,25 @@
 pkgbase = nekodash-bin
-	pkgdesc = Native Mihomo dashboard built with Rust and Slint
-	pkgver = 0.1.5
+	pkgdesc = Native Mihomo dashboard built with Rust and Native Shell (nsh)
+	pkgver = 1.0.0
 	pkgrel = 1
 	url = https://github.com/TTsdzb/nekodash
 	arch = x86_64
 	license = MIT
-	depends = glibc
-	depends = gcc-libs
+	depends = cairo
 	depends = fontconfig
+	depends = glib2
+	depends = glibc>=2.39
+	depends = graphene
+	depends = gtk4>=1:4.14
+	depends = harfbuzz
 	depends = hicolor-icon-theme
-	depends = libglvnd
-	depends = libxkbcommon
-	depends = libxkbcommon-x11
-	depends = wayland
-	depends = libx11
-	depends = libxcb
-	depends = libxcursor
-	depends = libxi
-	depends = libxrender
-	provides = nekodash=0.1.5
+	depends = libgcc
+	depends = pango
+	provides = nekodash=1.0.0
 	conflicts = nekodash
 	options = !strip
 	options = !debug
-	source = nekodash-bin-0.1.5-x86_64.tar.gz::https://github.com/TTsdzb/nekodash/releases/download/v0.1.5/NekoDash-linux-x86_64.tar.gz
-	sha256sums = 894246df452af26b9ffc53e22663bbd34b27387c44d722552cd521d404158fce
+	source = nekodash-bin-1.0.0-x86_64.tar.gz::https://github.com/TTsdzb/nekodash/releases/download/v1.0.0/NekoDash-linux-x86_64.tar.gz
+	sha256sums = 76bc73492ed6e49203995a770ee5e3b158d70cf24ef51be48ec577e30766b446
 
 pkgname = nekodash-bin

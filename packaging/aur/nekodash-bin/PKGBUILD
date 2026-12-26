@@ -1,23 +1,21 @@
 # SPDX-License-Identifier: 0BSD
 
 pkgname=nekodash-bin
-pkgver=0.1.5
+pkgver=1.0.0
 pkgrel=1
-pkgdesc='Native Mihomo dashboard built with Rust and Slint'
+pkgdesc='Native Mihomo dashboard built with Rust and Native Shell (nsh)'
 arch=('x86_64')
 url='https://github.com/TTsdzb/nekodash'
 license=('MIT')
 depends=(
-  'glibc' 'gcc-libs' 'fontconfig' 'hicolor-icon-theme'
-  # The windowing backend loads these graphics libraries at runtime.
-  'libglvnd' 'libxkbcommon' 'libxkbcommon-x11' 'wayland'
-  'libx11' 'libxcb' 'libxcursor' 'libxi' 'libxrender'
+  'cairo' 'fontconfig' 'glib2' 'glibc>=2.39' 'graphene'
+  'gtk4>=1:4.14' 'harfbuzz' 'hicolor-icon-theme' 'libgcc' 'pango'
 )
 provides=("nekodash=${pkgver}")
 conflicts=('nekodash')
 options=('!strip' '!debug')
 source=("${pkgname}-${pkgver}-${arch[0]}.tar.gz::${url}/releases/download/v${pkgver}/NekoDash-linux-${arch[0]}.tar.gz")
-sha256sums=('894246df452af26b9ffc53e22663bbd34b27387c44d722552cd521d404158fce')
+sha256sums=('76bc73492ed6e49203995a770ee5e3b158d70cf24ef51be48ec577e30766b446')
 
 package() {
   cd "${srcdir}/NekoDash"
