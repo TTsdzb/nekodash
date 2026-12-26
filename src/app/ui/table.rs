@@ -88,15 +88,16 @@ impl Ui {
                     v.rows
                         .with(|rows| rows.get(pos.index()).cloned().unwrap_or_default())
                 });
+                let background = move || {
+                    if pos.index().is_multiple_of(2) {
+                        c.panel
+                    } else {
+                        c.bg
+                    }
+                };
                 let mut cells = row(0.)
                     .h(px(height))
-                    .bg(move || {
-                        if pos.index().is_multiple_of(2) {
-                            c.panel
-                        } else {
-                            c.bg
-                        }
-                    })
+                    .bg(background)
                     .hover(|s| s.bg(c.raised))
                     .cursor_pointer()
                     .pl(px(if has_action { 72. } else { 0. }))
@@ -139,13 +140,17 @@ impl Ui {
                         } else {
                             self.button(label.clone(), click)
                         };
-                        button
+                        // The fixed action column must cover text scrolled underneath it.
+                        view()
                             .absolute()
-                            .left(move || px(8. + x.get()))
-                            .top(px((height - 32.) / 2.))
-                            .h(px(32.))
-                            .w(px(54.))
-                            .px(px(0.))
+                            .left(move || px(x.get()))
+                            .top(px(0.))
+                            .w(px(72.))
+                            .h(px(height))
+                            .bg(background)
+                            .justify_center()
+                            .pl(px(8.))
+                            .child(button.h(px(32.)).w(px(54.)).px(px(0.)))
                     }));
                 }
                 cell

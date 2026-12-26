@@ -41,6 +41,27 @@ fn start() -> settings::AppResult<View> {
         runtime.shutdown_timeout(Duration::from_secs(2));
     });
     let more = signal(false);
+    #[cfg(target_os = "android")]
+    {
+        // Android chooses the system bar foreground from the host appearance.
+        effect(move || {
+            set_color_scheme(if v.dark.get() {
+                Appearance::Dark
+            } else {
+                Appearance::Light
+            })
+        });
+        on_back_press(move || {
+            if more.get_untracked() {
+                more.set(false);
+            } else if v.show_connect.get_untracked() && v.connected.get_untracked() {
+                v.show_connect.set(false);
+            } else {
+                return false;
+            }
+            true
+        });
+    }
     on_key("escape", move |_| {
         v.dialog_visible.set(false);
         v.settings_visible.set(false);
