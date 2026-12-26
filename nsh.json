@@ -1,0 +1,25 @@
+{
+  "name": "NekoDash",
+  "id": "io.github.nekodash.panel",
+  "version": "0.1.5",
+  "build": 16777477,
+  "icon": {
+    "macos": "assets/icons/app-1024.png",
+    "linux": "assets/icons/app-1024.png",
+    "windows": "assets/icons/app-1024.png",
+    "android": {
+      "foreground": "assets/android/res/drawable-xxxhdpi/ic_launcher_foreground.png",
+      "background": "#30466e"
+    }
+  },
+  "rust": ".",
+  "root": "Dashboard",
+  "features": [
+    "svg"
+  ],
+  "android": {
+    "minSdk": 28,
+    "targetSdk": 35,
+    "usesCleartextTraffic": true
+  }
+}

@@ -61,7 +61,7 @@ def main():
                     "CFBundleInfoDictionaryVersion": "6.0",
                     "CFBundleShortVersionString": version.split("-")[0].split("+")[0],
                     "CFBundleVersion": version.split("-")[0].split("+")[0],
-                    "LSMinimumSystemVersion": os.environ.get("MACOSX_DEPLOYMENT_TARGET", "13.0"),
+                    "LSMinimumSystemVersion": os.environ.get("MACOSX_DEPLOYMENT_TARGET", "14.0"),
                     "NSHighResolutionCapable": True,
                     "NSLocalNetworkUsageDescription": "Connect to Mihomo controllers on your local network.",
                 }, output)

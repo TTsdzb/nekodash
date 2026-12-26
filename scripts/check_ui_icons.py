@@ -11,7 +11,7 @@ RANGES = ((0x2190, 0x2BFF), (0xE000, 0xF8FF), (0x1F000, 0x1FAFF),
 EXTRA = set('×÷«»‹›⌃⌄')
 
 
-def violations(source, slint=False):
+def violations(source):
     for match in STRINGS.finditer(source):
         value = match.group()[1:-1]
         decoded = re.sub(r'\\u(?:\{([0-9a-fA-F]{1,6})\}|([0-9a-fA-F]{4}))',
@@ -19,17 +19,17 @@ def violations(source, slint=False):
         bad = [c for c in decoded if c in EXTRA or any(lo <= ord(c) <= hi for lo, hi in RANGES)]
         # Catch ASCII substitutes in literal labels, without rejecting keyboard handling.
         prefix = source[max(0, match.start()-40):match.start()]
-        ascii_icon = slint and re.search(r'\btext\s*:\s*$', prefix) and value.strip() in {
+        ascii_icon = re.search(r'\b(?:line|text|button)\s*\(\s*$', prefix) and value.strip() in {
             '+', '-', 'x', 'X', '<', '>', '^', 'v', '|', '*', '/', '\\\\'}
         if bad or ascii_icon:
             yield source.count('\n', 0, match.start())+1, value
 
 
 def main():
-    paths = sorted((ROOT/'ui').rglob('*.slint')) + sorted((ROOT/'src').rglob('*.rs'))
+    paths = sorted((ROOT/'src').rglob('*.rs'))
     failures = []
     for path in paths:
-        for line, value in violations(path.read_text(encoding="utf-8"), path.suffix == '.slint'):
+        for line, value in violations(path.read_text(encoding="utf-8")):
             failures.append(f'{path.relative_to(ROOT)}:{line}: use an SVG icon, not {value!r}')
     if failures:
         print('\n'.join(failures), file=sys.stderr)

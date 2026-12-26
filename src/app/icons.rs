@@ -20,7 +20,7 @@ pub(super) struct Download {
     svg: bool,
 }
 struct Entry {
-    image: slint::Image,
+    image: String,
     pending: bool,
     failed: bool,
     touched: Instant,
@@ -51,9 +51,9 @@ impl GroupIcons {
             .borrow_mut()
             .retain(|source, _| active.contains(source.as_str()));
     }
-    pub fn get(&self, source: &str, runtime: &Handle, tx: &mpsc::Sender<Event>) -> slint::Image {
+    pub fn get(&self, source: &str, runtime: &Handle, tx: &mpsc::Sender<Event>) -> String {
         if source.is_empty() || source.len() > MAX_BYTES * 2 {
-            return slint::Image::default();
+            return String::default();
         }
         let mut cache = self.cache.borrow_mut();
         if let Some(entry) = cache.get_mut(source) {
@@ -65,12 +65,12 @@ impl GroupIcons {
                 return entry.image.clone();
             }
         } else if cache.len() >= MAX_ENTRIES {
-            return slint::Image::default();
+            return String::default();
         }
         cache.insert(
             source.into(),
             Entry {
-                image: slint::Image::default(),
+                image: String::default(),
                 pending: true,
                 failed: false,
                 touched: Instant::now(),
@@ -87,12 +87,25 @@ impl GroupIcons {
             };
             let _ = tx.send(Event::Icon(source, result)).await;
         });
-        slint::Image::default()
+        String::default()
     }
     pub fn complete(&self, source: &str, result: Result<Download, String>) {
-        let image = result.ok().and_then(|data| {
-            slint::Image::load_from_data(&data.bytes, if data.svg { Some("svg") } else { None })
-                .ok()
+        let image = result.ok().map(|data| {
+            let mime = if data.svg {
+                "svg+xml"
+            } else if data.bytes.starts_with(&[0xff, 0xd8]) {
+                "jpeg"
+            } else if data.bytes.starts_with(b"GIF") {
+                "gif"
+            } else if data.bytes.starts_with(b"RIFF") {
+                "webp"
+            } else {
+                "png"
+            };
+            format!(
+                "data:image/{mime};base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(data.bytes)
+            )
         });
         if let Some(entry) = self.cache.borrow_mut().get_mut(source) {
             entry.failed = image.is_none();

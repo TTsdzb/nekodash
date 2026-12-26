@@ -3,21 +3,22 @@ mod data;
 mod i18n;
 mod icons;
 mod log_inbox;
+mod model;
 mod presentation;
 mod settings;
-pub(super) use settings::data_dir as application_data_dir;
+mod ui;
 
-use crate::generated::*;
 use data::Data;
 use i18n::Translations;
+use model::*;
 use nekodash_core::{models::LogLevel, *};
 use settings::{AppResult, Settings};
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+pub use ui::Dashboard;
+
 use std::{
-    cell::{Cell, RefCell},
+    cell::Cell,
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
-    rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -48,7 +49,8 @@ enum Save {
     Export(PathBuf, Vec<u8>),
 }
 struct App {
-    ui: slint::Weak<AppWindow>,
+    ui: ViewData,
+    rx: mpsc::Receiver<Event>,
     runtime: Handle,
     tx: mpsc::Sender<Event>,
     logs_inbox: Arc<log_inbox::LogInbox>,
@@ -69,11 +71,6 @@ struct App {
     sort: Option<usize>,
     descending: bool,
     collapsed: BTreeSet<String>,
-    config_rows_model: Rc<VecModel<ConfigRow>>,
-    rows: Rc<VecModel<DataRow>>,
-    groups: Rc<VecModel<GroupRow>>,
-    stats: Rc<VecModel<Stat>>,
-    charts: Rc<VecModel<ChartRow>>,
     pending: Option<Pending>,
     batch_cancel: Option<CancellationToken>,
     snapshot_epoch: u64,
@@ -96,12 +93,8 @@ struct App {
     connect_candidate: Option<Endpoint>,
 }
 
-pub struct Application {
-    _app: Rc<RefCell<App>>,
-    _timer: slint::Timer,
-}
-impl Application {
-    pub fn new(ui: &AppWindow, runtime: &Handle, folder: PathBuf) -> AppResult<Self> {
+impl App {
+    fn new(ui: ViewData, runtime: &Handle, folder: PathBuf) -> AppResult<Self> {
         let mut warnings = Vec::new();
         let settings = match Settings::load(&folder.join("settings.json")) {
             Ok(v) => v,
@@ -118,18 +111,15 @@ impl Application {
             }
         };
         let translations = Arc::new(Translations::load()?);
-        let translated = translations.clone();
-        ui.global::<I18n>()
-            .on_translate(move |key, lang| translated.text(&key, &lang).into());
-        ui.global::<I18n>()
-            .set_language(settings.language.clone().into());
-        ui.global::<Theme>().set_dark(settings.dark);
-        let (tx, mut rx) = mpsc::channel(256);
+        ui.language.set(settings.language.clone());
+        ui.dark.set(settings.dark);
+        let (tx, rx) = mpsc::channel(256);
         let (saves, mut save_rx) = mpsc::channel::<Save>(16);
         let save_folder = folder.clone();
         let saved = tx.clone();
         runtime.spawn(async move {
             let mut failures = Vec::new();
+            // The UI closes its receiver before Flush. Keep draining queued writes.
             while let Some(save) = save_rx.recv().await {
                 if let Save::Flush(done) = save {
                     let result = if failures.is_empty() {
@@ -203,8 +193,9 @@ impl Application {
                 }
             }
         });
-        let app = Rc::new(RefCell::new(App {
-            ui: ui.as_weak(),
+        let mut app = App {
+            ui,
+            rx,
             runtime: runtime.clone(),
             tx,
             saves,
@@ -225,11 +216,6 @@ impl Application {
             sort: None,
             descending: false,
             collapsed: BTreeSet::new(),
-            config_rows_model: Rc::new(VecModel::default()),
-            rows: Rc::new(VecModel::default()),
-            groups: Rc::new(VecModel::default()),
-            stats: Rc::new(VecModel::default()),
-            charts: Rc::new(VecModel::default()),
             pending: None,
             batch_cancel: None,
             snapshot_epoch: 0,
@@ -250,136 +236,55 @@ impl Application {
             folder,
             export: None,
             connect_candidate: None,
-        }));
-        {
-            let state = app.borrow();
-            let view = ui.global::<ViewData>();
-            view.set_config_rows(state.config_rows_model.clone().into());
-            view.set_rows(state.rows.clone().into());
-            view.set_groups(state.groups.clone().into());
-            view.set_stats(state.stats.clone().into());
-            view.set_charts(state.charts.clone().into());
-            view.set_status(state.tr("disconnected").into());
-            state.render_endpoints(ui);
-            state.render(ui);
-            if !warnings.is_empty() {
-                state.message(&warnings.join("\n"), true);
-            }
-        }
-        let target = app.clone();
-        ui.global::<Actions>()
-            .on_connect(move |id, label, url, secret| {
-                target.borrow_mut().connect(&id, &label, &url, &secret)
-            });
-        let target = app.clone();
-        ui.global::<Actions>()
-            .on_invoke(move |action, key, value| target.borrow_mut().invoke(&action, &key, &value));
-        let target = app.clone();
-        ui.global::<Actions>().on_navigate(move |page| {
-            let mut app = target.borrow_mut();
-            app.navigate(page as usize);
-        });
-        let target = app.clone();
-        ui.global::<Actions>().on_search(move |text| {
-            let mut app = target.borrow_mut();
-            app.search = text.into();
-            app.mark_dirty();
-        });
-        let target = app.clone();
-        ui.global::<Actions>().on_tab(move |tab| {
-            let mut app = target.borrow_mut();
-            app.tab = tab.max(0) as usize;
-            app.filter = 0;
-            app.grouping = 0;
-            app.search.clear();
-            app.sort = None;
-            app.mark_dirty();
-        });
-        let target = app.clone();
-        ui.global::<Actions>().on_sort(move |index| {
-            let mut app = target.borrow_mut();
-            let Ok(column) = usize::try_from(index) else {
-                return;
-            };
-            if !app
-                .ui
-                .upgrade()
-                .is_some_and(|ui| column < ui.global::<ViewData>().get_columns().row_count())
-            {
-                return;
-            }
-            app.descending = app.sort == Some(column) && !app.descending;
-            app.sort = Some(column);
-            app.mark_dirty();
-        });
-        let target = app.clone();
-        ui.global::<Actions>().on_resize(move |_| {
-            if let Ok(mut app) = target.try_borrow_mut() {
-                app.mark_dirty();
-            }
-        });
-        let target = app.clone();
-        let timer = slint::Timer::default();
-        timer.start(
-            slint::TimerMode::Repeated,
-            Duration::from_millis(50),
-            move || {
-                let mut app = target.borrow_mut();
-                for _ in 0..128 {
-                    match rx.try_recv() {
-                        Ok(event) => app.event(event),
-                        Err(_) => break,
-                    }
-                }
-                app.drain_logs();
-                if app
-                    .notice_until
-                    .get()
-                    .is_some_and(|until| Instant::now() >= until)
-                {
-                    app.notice_until.set(None);
-                    if let Some(ui) = app.ui.upgrade() {
-                        ui.global::<ViewData>().set_message("".into());
-                    }
-                }
-                if app.session.current().is_some()
-                    && !app.recovering
-                    && !app.busy
-                    && app.last_refresh.elapsed() > Duration::from_secs(15)
-                {
-                    app.refresh();
-                }
-                if app.last_save.elapsed() > Duration::from_secs(60) {
-                    app.save_usage();
-                }
-                if app.dirty && app.last_render.elapsed() >= Duration::from_millis(100) {
-                    if let Some(ui) = app.ui.upgrade() {
-                        app.render(&ui);
-                    }
-                    app.dirty = false;
-                    app.last_render = Instant::now();
-                }
-            },
-        );
-        let selected = app.borrow().store.selected().cloned();
-        if let Some(endpoint) = selected {
-            app.borrow_mut().switch(endpoint);
-        }
-        Ok(Self {
-            _app: app,
-            _timer: timer,
-        })
-    }
-}
-impl Application {
-    pub fn shutdown(&self, runtime: &tokio::runtime::Runtime) -> AppResult<()> {
-        self._timer.stop();
-        let sender = {
-            let mut app = self._app.borrow_mut();
-            app.save_usage();
-            app.session.disconnect();
-            app.saves.clone()
         };
+        ui.status.set(app.tr("disconnected"));
+        app.render_endpoints();
+        app.render();
+        if !warnings.is_empty() {
+            app.message(&warnings.join("\n"), true);
+        }
+        if let Some(endpoint) = app.store.selected().cloned() {
+            app.switch(endpoint);
+        }
+        Ok(app)
+    }
+    fn tick(&mut self) {
+        for _ in 0..128 {
+            match self.rx.try_recv() {
+                Ok(event) => self.event(event),
+                Err(_) => break,
+            }
+        }
+        self.drain_logs();
+        if self
+            .notice_until
+            .get()
+            .is_some_and(|until| Instant::now() >= until)
+        {
+            self.notice_until.set(None);
+            self.ui.message.set("".into());
+        }
+        if self.session.current().is_some()
+            && !self.recovering
+            && !self.busy
+            && self.last_refresh.elapsed() > Duration::from_secs(15)
+        {
+            self.refresh();
+        }
+        if self.last_save.elapsed() > Duration::from_secs(60) {
+            self.save_usage();
+        }
+        if self.dirty && self.last_render.elapsed() >= Duration::from_millis(100) {
+            self.render();
+            self.dirty = false;
+            self.last_render = Instant::now();
+        }
+    }
+    fn shutdown(&mut self, runtime: &tokio::runtime::Runtime) -> AppResult<()> {
+        self.save_usage();
+        self.session.disconnect();
+        self.rx.close();
+        let sender = self.saves.clone();
         runtime.block_on(async move {
             let (done, finished) = tokio::sync::oneshot::channel();
             sender.send(Save::Flush(done)).await?;
@@ -395,28 +300,6 @@ fn file_id(id: &str) -> String {
     });
     format!("{hash:016x}")
 }
-fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
-    Rc::new(VecModel::from(items)).into()
-}
-fn replace<T: Clone + PartialEq + 'static>(model: &VecModel<T>, items: Vec<T>) {
-    let count = items.len();
-    if count == 0 {
-        if model.row_count() != 0 {
-            model.set_vec(items);
-        }
-        return;
-    }
-    for (index, row) in items.into_iter().enumerate() {
-        if index >= model.row_count() {
-            model.push(row);
-        } else if model.row_data(index).as_ref() != Some(&row) {
-            model.set_row_data(index, row);
-        }
-    }
-    while model.row_count() > count {
-        model.remove(model.row_count() - 1);
-    }
-}
 impl App {
     fn mark_dirty(&mut self) {
         self.dirty = true;
@@ -431,11 +314,9 @@ impl App {
         } else {
             Some(Instant::now() + Duration::from_secs(4))
         });
-        if let Some(ui) = self.ui.upgrade() {
-            let view = ui.global::<ViewData>();
-            view.set_message(message.into());
-            view.set_message_error(error);
-        }
+        let view = self.ui;
+        view.message.set(message.into());
+        view.message_error.set(error);
     }
     fn error(&self, error: &Error) {
         if error.kind == ErrorKind::Cancelled {
@@ -485,9 +366,7 @@ impl App {
         self.search.clear();
         self.sort = None;
         self.mark_dirty();
-        if let Some(ui) = self.ui.upgrade() {
-            ui.global::<ViewData>().set_settings_visible(false);
-        }
+        self.ui.settings_visible.set(false);
     }
     fn connect(&mut self, id: &str, label: &str, url: &str, secret: &str) {
         let id = if id.is_empty() {
@@ -527,15 +406,13 @@ impl App {
                 if let Some(cancel) = self.batch_cancel.take() {
                     cancel.cancel();
                 }
-                if let Some(ui) = self.ui.upgrade() {
-                    let v = ui.global::<ViewData>();
-                    v.set_dialog_visible(false);
-                    v.set_settings_visible(false);
-                    v.set_connected(false);
-                    v.set_testing(false);
-                    v.set_dns_result("".into());
-                    v.set_message("".into());
-                }
+                let v = self.ui;
+                v.dialog_visible.set(false);
+                v.settings_visible.set(false);
+                v.connected.set(false);
+                v.testing.set(false);
+                v.dns_result.set("".into());
+                v.message.set("".into());
                 self.recover(None);
             }
             Err(e) => self.error(&e),
@@ -557,11 +434,8 @@ impl App {
                 self.busy = action.is_some();
                 self.stream_states = [false; 4];
                 self.stream_seen = [false; 4];
-                if let Some(ui) = self.ui.upgrade() {
-                    ui.global::<ViewData>().set_connecting(true);
-                    ui.global::<ViewData>()
-                        .set_status(self.tr("connecting").into());
-                }
+                self.ui.connecting.set(true);
+                self.ui.status.set(self.tr("connecting"));
                 let tx = self.tx.clone();
                 self.runtime.spawn(async move {
                     let _ = tx.send(Event::Recovery(operation.run().await)).await;
@@ -721,9 +595,7 @@ impl App {
                 }
                 self.recovering = false;
                 self.busy = false;
-                if let Some(ui) = self.ui.upgrade() {
-                    ui.global::<ViewData>().set_connecting(false);
-                }
+                self.ui.connecting.set(false);
                 let report = match event.result {
                     Ok(v) => v,
                     Err(e) => {
@@ -758,14 +630,12 @@ impl App {
                                 self.message(&e.to_string(), true);
                             }
                         }
-                        if let Some(ui) = self.ui.upgrade() {
-                            let v = ui.global::<ViewData>();
-                            v.set_connected(true);
-                            v.set_show_connect(false);
-                            v.set_version(format!("Mihomo {version}").into());
-                            v.set_status(self.tr("connected").into());
-                            self.render_endpoints(&ui);
-                        }
+                        let v = self.ui;
+                        v.connected.set(true);
+                        v.show_connect.set(false);
+                        v.version.set(format!("Mihomo {version}"));
+                        v.status.set(self.tr("connected"));
+                        self.render_endpoints();
                         self.streams();
                         self.last_refresh = Instant::now();
                     }
@@ -775,13 +645,11 @@ impl App {
                         if new_connection || e.kind == ErrorKind::Unauthorized {
                             self.session.disconnect();
                         }
-                        if let Some(ui) = self.ui.upgrade() {
-                            let view = ui.global::<ViewData>();
-                            if new_connection || e.kind == ErrorKind::Unauthorized {
-                                view.set_connected(false);
-                            }
-                            view.set_status(self.tr("disconnected").into());
+                        let view = self.ui;
+                        if new_connection || e.kind == ErrorKind::Unauthorized {
+                            view.connected.set(false);
                         }
+                        view.status.set(self.tr("disconnected"));
                     }
                 }
                 match report.command {
@@ -801,10 +669,9 @@ impl App {
                 match event.result {
                     Ok(mut snapshot) => {
                         snapshot.connections = Ok(None);
-                        if let Some(ui) = self.ui.upgrade() {
-                            ui.global::<ViewData>()
-                                .set_version(format!("Mihomo {}", snapshot.version.version).into());
-                        }
+                        self.ui
+                            .version
+                            .set(format!("Mihomo {}", snapshot.version.version));
                         if self.stream_seen.iter().all(|v| !*v) {
                             self.streams();
                         }
@@ -850,16 +717,13 @@ impl App {
                         if reconnect {
                             self.refresh();
                         }
-                        if let Some(ui) = self.ui.upgrade() {
-                            ui.global::<ViewData>().set_status(
-                                self.tr(if self.stream_states.iter().all(|v| *v) {
-                                    "connected"
-                                } else {
-                                    "reconnecting"
-                                })
-                                .into(),
-                            );
-                        }
+                        self.ui
+                            .status
+                            .set(self.tr(if self.stream_states.iter().all(|v| *v) {
+                                "connected"
+                            } else {
+                                "reconnecting"
+                            }));
                     }
                     Ok(StreamEvent::Error(error)) | Err(error) => self.error(&error),
                 }
@@ -870,14 +734,10 @@ impl App {
                 }
                 self.busy = false;
                 match event.result {
-                    Ok(value) if action == "dns" => {
-                        if let Some(ui) = self.ui.upgrade() {
-                            match serde_json::to_string_pretty(&value) {
-                                Ok(text) => ui.global::<ViewData>().set_dns_result(text.into()),
-                                Err(e) => self.message(&e.to_string(), true),
-                            }
-                        }
-                    }
+                    Ok(value) if action == "dns" => match serde_json::to_string_pretty(&value) {
+                        Ok(text) => self.ui.dns_result.set(text),
+                        Err(e) => self.message(&e.to_string(), true),
+                    },
                     Ok(_) => {
                         self.message(&self.tr("success"), false);
                         self.refresh();
@@ -918,16 +778,11 @@ impl App {
                                 delay,
                             });
                         }
-                        if let Some(ui) = self.ui.upgrade() {
-                            ui.global::<ViewData>()
-                                .set_progress(format!("{completed}/{total}").into());
-                        }
+                        self.ui.progress.set(format!("{completed}/{total}"));
                     }
                     Ok(BatchEvent::Finished { .. }) => {
                         self.batch_cancel = None;
-                        if let Some(ui) = self.ui.upgrade() {
-                            ui.global::<ViewData>().set_testing(false);
-                        }
+                        self.ui.testing.set(false);
                     }
                     Err(e) => self.error(&e),
                 }

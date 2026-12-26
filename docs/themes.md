@@ -9,7 +9,7 @@ Linux 发布包中的 `install.sh` 安装用户级应用、菜单项与图标；
 
 ## 配色
 
-配色定义在 `ui/state.slint` 的 `Theme` 中。明暗两套颜色参考图片中的冷蓝色、
+配色定义在 `src/app/ui/widgets.rs` 的 `Colors` 中。明暗两套颜色参考图片中的冷蓝色、
 蓝灰阴影和灰粉色，保留卡片、边框及选中状态的层次。
 
 | 用途 | 深色 | 浅色 |
@@ -22,17 +22,10 @@ Linux 发布包中的 `install.sh` 安装用户级应用、菜单项与图标；
 | 辅助文字 | `#B0BDD4` | `#526582` |
 
 正文、辅助文字、选中项和主要按钮文字与对应背景的对比度均不低于 4.5:1。
-标准控件使用 Slint Fluent 样式，通过 `Palette.color-scheme` 跟随明暗模式。
+窗口根组件订阅明暗模式信号，切换主题后同步更新卡片、输入框、图标和图表。
 
-## 生成对比页
+## 截图对比
 
-使用 Slint 1.18.1 的 `slint-viewer`：
-
-```sh
-python3 scripts/preview_themes.py --viewer /path/to/slint-viewer
-```
-
-打开 `target/theme-preview/hand-tuned/index.html`，比较原配色和手调配色。
-可切换概览、代理、配置、连接页面，以及明暗模式和桌面、窄屏尺寸。
-截图渲染项目的 Slint 组件，数据来自固定示例。
-实际交互通过 `scripts/ui_smoke.py` 对独立 Mihomo 测试进程验证。
+按 [UI 验证步骤](ui.md#可重复的-ui-验证) 运行桌面回归。
+在输出目录对比 `dns.png`、`light.png` 和 `expanded.png`，检查同一配置页的
+深色、浅色与侧栏展开状态。截图使用本地独立 Mihomo 进程和临时数据目录。

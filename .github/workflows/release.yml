@@ -28,7 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-22.04
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             rustflags: ''
           - os: windows-2025
@@ -44,7 +44,7 @@ jobs:
     timeout-minutes: 60
     env:
       RUSTFLAGS: ${{ matrix.rustflags }}
-      MACOSX_DEPLOYMENT_TARGET: '13.0'
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
     defaults:
       run:
         shell: bash
@@ -59,7 +59,7 @@ jobs:
           key: release-${{ matrix.target }}
       - name: Linux UI dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libudev-dev
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev
       - name: Build
         run: cargo +"$RUST_TOOLCHAIN" build --release --locked -p nekodash --bin nekodash --target '${{ matrix.target }}'
       - name: Package
@@ -105,17 +105,27 @@ jobs:
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.1 ndk;29.0.14206865'
-      - name: APK build tool
-        run: cargo +"$RUST_TOOLCHAIN" install cargo-apk --version 0.10.0 --locked
-      - name: Build APK
-        run: bash scripts/build_android.sh
-      - name: Sign and verify APK
+      - name: Install Native Shell
         env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y libgtk-4-dev
+          cd "$RUNNER_TEMP"
+          archive=nsh-linux-x86_64.tar.gz
+          gh release download v0.11.0 --repo longbridge/nsh -p "$archive" -p "$archive.sha256"
+          sha256sum -c "$archive.sha256"
+          tar -xzf "$archive"
+          mkdir -p nsh/runtime
+          nsh/bin/nsh component add android
+          echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
+      - name: Build, sign and verify APK
+        env:
+          RUSTUP_TOOLCHAIN: ${{ env.RUST_TOOLCHAIN }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: bash scripts/sign_android.sh
+        run: bash scripts/build_android.sh
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-android-arm64-v8a

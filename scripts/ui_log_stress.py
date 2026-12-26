@@ -4,16 +4,13 @@ import argparse
 import base64
 import hashlib
 import json
-import os
 from pathlib import Path
-import socket
 import struct
-import subprocess
 import tempfile
 import threading
 import time
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ui_driver import window, wait_for
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--binary', default='target/debug/nekodash')
@@ -89,119 +86,59 @@ class Core(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-with socket.socket() as s:
-    s.bind(('127.0.0.1',0)); mcp_port=s.getsockname()[1]
 
-def rpc(name, **arguments):
-    payload={'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':name,'arguments':arguments}}
-    req=urllib.request.Request(f'http://127.0.0.1:{mcp_port}/mcp',json.dumps(payload).encode(),headers={'Content-Type':'application/json','Accept':'application/json, text/event-stream'})
-    with urllib.request.urlopen(req,timeout=10) as response: raw=response.read().decode()
-    raw=next((v[5:] for v in raw.splitlines() if v.startswith('data:')),raw)
-    value=json.loads(raw)['result']
-    if value.get('isError'): raise RuntimeError(value)
-    return value
-
-def result(value):
-    return value.get('structuredContent') or json.loads(next(c['text'] for c in value['content'] if c['type']=='text'))
-
-def capture(name):
-    for c in rpc('take_screenshot',windowHandle=window)['content']:
-        if c['type']=='image': (output/f'{name}.png').write_bytes(base64.b64decode(c['data']))
-
-server=ThreadingHTTPServer(('127.0.0.1',0),Core)
-threading.Thread(target=server.serve_forever,daemon=True).start()
+server = ThreadingHTTPServer(('127.0.0.1', 0), Core)
+threading.Thread(target=server.serve_forever, daemon=True).start()
 try:
-    with tempfile.TemporaryDirectory() as home, (output/'app.log').open('w') as log:
-        Path(home,'endpoints.json').write_text(json.dumps({'schema_version':1,'selected':'stress','endpoints':[{'id':'stress','label':'Stress','url':f'http://127.0.0.1:{server.server_port}/','secret':''}]}))
-        app=subprocess.Popen([str(Path(args.binary).resolve())],stdout=log,stderr=log,env=dict(os.environ,SLINT_BACKEND='headless',SLINT_MCP_PORT=str(mcp_port),NEKODASH_DATA_DIR=home,NEKODASH_WINDOW_SIZE='1280x820'))
-        try:
-            for attempt in range(100):
-                try:
-                    windows=result(rpc('list_windows'))['windowHandles']
-                    if windows: break
-                except (OSError,KeyError): pass
-                time.sleep(.1)
-            else: raise RuntimeError('UI did not start')
-            window=windows[0]
-            for attempt in range(100):
-                nav=result(rpc('find_elements_by_id',windowHandle=window,elementsId='AppWindow::nav-button')).get('elementHandles',[])
-                if nav: break
-                time.sleep(.1)
-            else: raise RuntimeError('Core did not connect')
+    with tempfile.TemporaryDirectory() as home:
+        url = f"http://127.0.0.1:{server.server_port}/"
+        Path(home, 'endpoints.json').write_text(json.dumps({
+            'schema_version': 1, 'selected': 'stress',
+            'endpoints': [{'id': 'stress', 'label': 'Stress', 'url': url, 'secret': ''}]
+        }))
+        with window(args.binary, home, output) as ui:
+            ui.expect(16, 82, "30466e")
             if args.tun_config:
-                def find(identifier):
-                    return result(rpc('find_elements_by_id',windowHandle=window,elementsId=identifier)).get('elementHandles',[])
-                def props(handle):
-                    return result(rpc('get_element_properties',elementHandle=handle))
-                rpc('click_element',elementHandle=nav[6]); time.sleep(.5)
-                choices=find('ConfigPage::config-choice')
-                choice=next(h for h in choices if props(h).get('accessibleLabel')=='TUN 模式堆栈')
-                assert props(choice).get('accessibleValue')=='FutureStack'
-                capture('tun-unknown-current')
-                rpc('click_element',elementHandle=choice); time.sleep(.2)
-                root=result(rpc('get_window_properties',windowHandle=window))['rootElementHandle']
-                tree=result(rpc('get_element_tree',elementHandle=root,maxElements=1500))
-                (output/'tun-popup.json').write_text(json.dumps(tree,ensure_ascii=False,indent=2))
-                items=[i for i in tree['elements'] if i.get('accessibleLabel')=='Mips']
-                assert items, 'Mips option missing'
-                rpc('click_element',elementHandle=items[0]['handle']); time.sleep(1)
-                assert patches and patches[-1]=={'tun':{'stack':'Mips'}}, patches
-                assert props(choice).get('accessibleValue')=='FutureStack', props(choice)
-                toggle=next(h for h in find('ConfigPage::config-toggle') if 'TUN' in props(h).get('accessibleLabel',''))
-                rpc('click_element',elementHandle=toggle); time.sleep(1)
-                assert patches[-1]=={'tun':{'enable':True}}, patches
-                capture('tun-rejected-restored')
-                (output/'tun-toggle.json').write_text(json.dumps(props(toggle),ensure_ascii=False,indent=2))
-                assert props(toggle).get('accessibleChecked',False) is False, props(toggle)
-                assert find('AppWindow::toast'), 'Rejected save should explain the error'
-                accept_patch.set()
-                rpc('click_element',elementHandle=choice); time.sleep(.2)
-                tree=result(rpc('get_element_tree',elementHandle=root,maxElements=1500))
-                item=next(i for i in tree['elements'] if i.get('accessibleLabel')=='Mips')
-                rpc('click_element',elementHandle=item['handle']); time.sleep(1)
-                assert props(choice).get('accessibleValue')=='Mips', props(choice)
-                rpc('click_element',elementHandle=toggle); time.sleep(1)
-                assert props(toggle).get('accessibleChecked',False) is True, props(toggle)
-                capture('tun-accepted')
-                print('PASS: unknown TUN stack retained, Mips offered, rejected changes restored and successful changes displayed')
-                raise SystemExit(0)
-            if args.page=='logs':
-                rpc('click_element',elementHandle=nav[5])
-            capture("before-burst")
-            start.set()
-            errors=[]
-            deadline=time.monotonic()+25
-            samples=0
-            while not finished.is_set() and time.monotonic()<deadline:
-                handles=result(rpc('find_elements_by_id',windowHandle=window,elementsId='AppWindow::toast')).get('elementHandles',[])
-                if handles:
-                    root=result(rpc('get_window_properties',windowHandle=window))['rootElementHandle']
-                    tree=result(rpc('get_element_tree',elementHandle=root,maxElements=1000))
-                    if 'consumer missed' in json.dumps(tree): errors.append(samples)
-                samples+=1
-                time.sleep(.1)
-            capture('burst-end')
-            assert finished.is_set(), 'Log producer stalled'
-            time.sleep(1)
-            capture('overview-after-burst')
-            nav=result(rpc('find_elements_by_id',windowHandle=window,elementsId='AppWindow::nav-button'))['elementHandles']
-            rpc('click_element',elementHandle=nav[5])
-            time.sleep(.5)
-            search=result(rpc('find_elements_by_id',windowHandle=window,elementsId='PageToolbar::search-input'))['elementHandles'][0]
-            rpc('set_element_value',elementHandle=search,value='stress-finished')
-            time.sleep(.5)
-            root=result(rpc('get_window_properties',windowHandle=window))['rootElementHandle']
-            tree=result(rpc('get_element_tree',elementHandle=root,maxElements=1000))
-            capture('latest-log')
-            cells=result(rpc('find_elements_by_id',windowHandle=window,elementsId='DataTable::cell-text')).get('elementHandles',[])
-            assert cells, 'Latest log missing from table'
-            (output/'result.json').write_text(json.dumps({'events':100000,'samples':samples,'error_samples':errors},indent=2))
-            assert not errors, f'Lag errors flooded UI: {len(errors)} samples'
-            print('PASS: 100000 logs, responsive overview and latest log retained')
-        finally:
-            app.terminate()
-            try: app.wait(timeout=10)
-            except subprocess.TimeoutExpired: app.kill(); app.wait()
+                ui.click(31, 382)
+                ui.expect(16, 382, "30466e")
+                ui.capture('tun-unknown-current')
+                for accepted in [False, True]:
+                    if accepted:
+                        accept_patch.set()
+                    ui.click(1095, 638)
+                    ui.capture('tun-popup')
+                    ui.click(1085, 557)
+                    wait_for(lambda: len(patches) == (3 if accepted else 1), "stack PATCH")
+                    assert patches[-1] == {'tun': {'stack': 'Mips'}}, patches
+                    ui.click(1219, 584)
+                    wait_for(lambda: len(patches) == (4 if accepted else 2), "enable PATCH")
+                    assert patches[-1] == {'tun': {'enable': True}}, patches
+                    ui.expect(1214, 577, '30466e' if accepted else '192131')
+                    ui.capture('tun-accepted' if accepted else 'tun-rejected')
+                print("PASS: TUN settings follow confirmed state")
+            else:
+                if args.page == 'logs':
+                    ui.click(31, 332)
+                    ui.expect(16, 332, "30466e")
+                ui.capture("before-burst")
+                start.set()
+                assert finished.wait(30), "Log producer stalled"
+                time.sleep(1)
+                ui.capture("burst-end")
+                if args.page != 'logs':
+                    ui.click(31, 332)
+                ui.expect(16, 332, "30466e")
+                ui.fill(300, 139, "stress-finished")
+                ui.capture("latest-log")
+                # Verify the filtered payload through the same CSV export as a user.
+                ui.click(396, 189)
+                ui.expect(280, 140, "192131")
+                ui.click(970, 680)
+                exports = Path(home, 'exports')
+                wait_for(lambda: any(exports.glob("*.csv")), "log export")
+                result = next(exports.glob("*.csv")).read_text()
+                assert "stress-finished" in result and "burst " not in result, result[:256]
+                print("PASS: 100000 logs, latest log searchable and exported")
 finally:
     stop.set()
     server.shutdown()

@@ -23,7 +23,7 @@ jobs:
         run: rustup toolchain install 1.98.1 --profile minimal --component rustfmt --component clippy
       - name: Linux UI dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libudev-dev
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev
       - name: Check UI icons
         run: python scripts/check_ui_icons.py
       - name: Format

@@ -134,14 +134,36 @@ pub fn data_dir() -> AppResult<PathBuf> {
         .filter(|p| p.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")));
     #[cfg(target_os = "android")]
-    let base: Option<PathBuf> = None;
+    let base = nsh_core::prelude::data_dir().map(android_files);
+
     base.map(|p| p.join("nekodash"))
         .ok_or_else(|| "Application data directory is unavailable".into())
+}
+
+// NshView scopes data to files/nsh/<app id>. Keep the existing files/nekodash
+// directory on upgrades, without climbing out of a custom host directory.
+#[cfg(any(test, target_os = "android"))]
+fn android_files(path: PathBuf) -> PathBuf {
+    if path.ends_with("files/nsh/io.github.nekodash.panel")
+        && let Some(files) = path.parent().and_then(Path::parent)
+    {
+        return files.to_owned();
+    }
+    path
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn android_data_survives_host_change() {
+        let files = PathBuf::from("/data/user/0/io.github.nekodash.panel/files");
+        assert_eq!(
+            android_files(files.join("nsh/io.github.nekodash.panel")),
+            files
+        );
+        assert_eq!(android_files(files.clone()), files);
+    }
     #[test]
     fn settings_round_trip_and_reject_invalid_limits() -> AppResult<()> {
         let temporary = tempfile::tempdir()?;

@@ -18,9 +18,6 @@ fn tun_stack(value: &str) -> (String, Vec<String>) {
     (normalized, options)
 }
 
-fn strings(values: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
-    model(values.into_iter().map(Into::into).collect())
-}
 #[derive(Eq, Ord, PartialEq, PartialOrd)]
 enum SortValue {
     Empty,
@@ -77,8 +74,8 @@ fn row(key: impl ToString, cells: Vec<String>, active: bool) -> TableRow {
         .collect();
     TableRow {
         view: DataRow {
-            key: key.to_string().into(),
-            cells: strings(cells),
+            key: key.to_string(),
+            cells,
             active,
         },
         sort_values,
@@ -92,9 +89,9 @@ fn sort_rows(rows: &mut [TableRow], column: usize, descending: bool) {
     });
 }
 impl App {
-    pub(super) fn render_endpoints(&self, ui: &AppWindow) {
+    pub(super) fn render_endpoints(&self) {
         let selected = self.session.current().map(|c| c.token.endpoint_id.as_str());
-        ui.global::<ViewData>().set_endpoints(model(
+        self.ui.endpoints.set(
             self.store
                 .endpoints()
                 .iter()
@@ -105,34 +102,36 @@ impl App {
                     selected: selected == Some(endpoint.id()),
                 })
                 .collect(),
-        ));
+        );
         if let Some(context) = self.session.current() {
-            ui.global::<ViewData>()
-                .set_endpoint_url(context.client.endpoint().url().as_str().into());
-            ui.global::<ViewData>()
-                .set_endpoint_label(context.client.endpoint().label().into());
+            self.ui
+                .endpoint_url
+                .set(context.client.endpoint().url().as_str().into());
+            self.ui
+                .endpoint_label
+                .set(context.client.endpoint().label().into());
         }
     }
-    pub(super) fn render(&self, ui: &AppWindow) {
-        let v = ui.global::<ViewData>();
+    pub(super) fn render(&self) {
+        let v = self.ui;
         let redraw_page = self.dirty_pages.get() & (1 << self.page) != 0;
         self.dirty_pages
             .set(self.dirty_pages.get() & !(1 << self.page));
-        v.set_table_row_height(
+        v.table_row_height.set(
             [36., 44., 52.]
                 .get(self.settings.table_density)
                 .copied()
                 .unwrap_or(44.),
         );
-        v.set_page(self.page as i32);
-        v.set_tab(self.tab as i32);
-        v.set_search(self.search.clone().into());
-        v.set_busy(self.busy || self.recovering);
-        v.set_paused(self.paused[self.page]);
-        v.set_display_mode(self.settings.display_mode as i32);
-        v.set_filter_index(self.filter as i32);
-        v.set_group_index(self.grouping as i32);
-        v.set_mode_index(
+        v.page.set(self.page as i32);
+        v.tab.set(self.tab as i32);
+        v.search.set(self.search.clone());
+        v.busy.set(self.busy || self.recovering);
+        v.paused.set(self.paused[self.page]);
+        v.display_mode.set(self.settings.display_mode as i32);
+        v.filter_index.set(self.filter as i32);
+        v.group_index.set(self.grouping as i32);
+        v.mode_index.set(
             match self.data.config.0.get("mode").and_then(Value::as_str) {
                 Some("global") => 1,
                 Some("direct") => 2,
@@ -152,12 +151,12 @@ impl App {
             ("memoryUsage", bytes(self.data.memory), 4),
         ]
         .map(|(label, value, icon)| Stat {
-            label: self.tr(label).into(),
-            value: value.into(),
+            label: self.tr(label),
+            value,
             icon,
         })
         .to_vec();
-        replace(&self.stats, stats);
+        self.ui.stats.set(stats);
         if self.page == 0 && redraw_page {
             self.render_charts();
         }
@@ -165,18 +164,10 @@ impl App {
             self.render_groups();
         }
         if (2..=5).contains(&self.page) && redraw_page {
-            self.render_table(ui);
+            self.render_table();
         }
         if self.page == 6 && redraw_page {
-            let mut rows = self.config_rows();
-            for (index, row) in rows.iter_mut().enumerate() {
-                if let Some(old) = self.config_rows_model.row_data(index)
-                    && old.options.iter().eq(row.options.iter())
-                {
-                    row.options = old.options;
-                }
-            }
-            replace(&self.config_rows_model, rows);
+            v.config_rows.set(self.config_rows());
         }
         let filters: &[&str] = match self.page {
             2 if self.tab == 0 => &["all", "enabled", "disabled"],
@@ -185,20 +176,16 @@ impl App {
             5 => &["all", "debug", "info", "warning", "error"],
             _ => &[],
         };
-        let filters: Vec<SharedString> = filters.iter().map(|key| self.tr(key).into()).collect();
-        if !v.get_filter_options().iter().eq(filters.iter().cloned()) {
-            v.set_filter_options(model(filters));
-        }
+        let filters: Vec<String> = filters.iter().map(|key| self.tr(key)).collect();
+        v.filter_options.set(filters);
         let groups: &[&str] = match self.page {
             3 => &["none", "host", "process", "sourceIP", "chains"],
             4 => &["host", "process", "sourceIP", "chains"],
             _ => &[],
         };
-        let groups: Vec<SharedString> = groups.iter().map(|key| self.tr(key).into()).collect();
-        if !v.get_group_options().iter().eq(groups.iter().cloned()) {
-            v.set_group_options(model(groups));
-        }
-        v.set_count(
+        let groups: Vec<String> = groups.iter().map(|key| self.tr(key)).collect();
+        v.group_options.set(groups);
+        v.count.set(
             match self.page {
                 1 => self
                     .data
@@ -209,12 +196,11 @@ impl App {
                 2 => self.data.rules.len(),
                 3 => self.data.connections.len(),
                 5 => self.data.logs.len(),
-                _ => self.rows.row_count(),
+                _ => self.ui.rows.with_untracked(Vec::len),
             }
-            .to_string()
-            .into(),
+            .to_string(),
         );
-        v.set_secondary_count(
+        v.secondary_count.set(
             match self.page {
                 1 => self
                     .data
@@ -226,8 +212,7 @@ impl App {
                 3 => self.data.closed.len(),
                 _ => 0,
             }
-            .to_string()
-            .into(),
+            .to_string(),
         );
     }
     fn render_charts(&self) {
@@ -243,25 +228,23 @@ impl App {
         let chart =
             |title: &str, primary: String, secondary: String, maximum: String, footer: String| {
                 let mut series = vec![ChartSeries {
-                    label: self
-                        .tr(if title == "traffic" { "upload" } else { title })
-                        .into(),
-                    path: primary.into(),
+                    label: self.tr(if title == "traffic" { "upload" } else { title }),
+                    path: primary,
                     color_index: 0,
                 }];
                 if title == "traffic" {
                     series.push(ChartSeries {
-                        label: self.tr("download").into(),
-                        path: secondary.into(),
+                        label: self.tr("download"),
+                        path: secondary,
                         color_index: 1,
                     });
                 }
                 ChartRow {
                     kind: 0,
-                    title: self.tr(title).into(),
-                    series: model(series),
-                    maximum: maximum.into(),
-                    footer: footer.into(),
+                    title: self.tr(title),
+                    series,
+                    maximum,
+                    footer,
                 }
             };
         let footer = chrono::Local::now().format("%H:%M:%S").to_string();
@@ -293,19 +276,19 @@ impl App {
             let fraction = if sum == 0 { 0.0 } else { a as f64 / sum as f64 };
             ChartRow {
                 kind: 1,
-                title: self.tr(title).into(),
-                series: model(vec![
+                title: self.tr(title),
+                series: vec![
                     ChartSeries {
-                        label: first.into(),
-                        path: wedge(0.0, fraction).into(),
+                        label: first,
+                        path: wedge(0.0, fraction),
                         color_index: 0,
                     },
                     ChartSeries {
-                        label: second.into(),
-                        path: wedge(fraction, if sum == 0 { 0.0 } else { 1.0 }).into(),
+                        label: second,
+                        path: wedge(fraction, if sum == 0 { 0.0 } else { 1.0 }),
                         color_index: 1,
                     },
-                ]),
+                ],
                 maximum: "".into(),
                 footer: "".into(),
             }
@@ -362,25 +345,24 @@ impl App {
                 let y = i * 30;
                 let x = *n as f64 / max * 590.0;
                 ChartSeries {
-                    label: format!("{name}: {}", bytes(*n)).into(),
-                    path: format!("M 0 {y} H {x} V {} H 0 Z", y + 18).into(),
+                    label: format!("{name}: {}", bytes(*n)),
+                    path: format!("M 0 {y} H {x} V {} H 0 Z", y + 18),
                     color_index: i as i32,
                 }
             })
             .collect::<Vec<_>>();
         charts.push(ChartRow {
             kind: 2,
-            title: self.tr("topProxies").into(),
-            series: model(series),
+            title: self.tr("topProxies"),
+            series,
             maximum: "".into(),
             footer: if policies.is_empty() {
                 self.tr("noData")
             } else {
                 String::new()
-            }
-            .into(),
+            },
         });
-        replace(&self.charts, charts);
+        self.ui.charts.set(charts);
     }
     fn render_groups(&self) {
         self.group_icons.retain_sources(
@@ -404,8 +386,7 @@ impl App {
                             format!("{v} ms")
                         }
                     })
-                    .unwrap_or_else(|| "—".into())
-                    .into(),
+                    .unwrap_or_else(|| "—".into()),
                 latency: delay.map(|v| v.min(i32::MAX as u64) as i32).unwrap_or(-1),
                 selected: name == current,
                 udp: proxy.is_some_and(|p| p.udp),
@@ -456,7 +437,7 @@ impl App {
                 });
                 self.sort_nodes(&mut nodes);
                 groups.push(GroupRow {
-                    name: group.name.clone().into(),
+                    name: group.name.clone(),
                     icon: self.group_icons.get(
                         group.icon.as_deref().unwrap_or_default(),
                         &self.runtime,
@@ -466,13 +447,13 @@ impl App {
                         .icon
                         .as_deref()
                         .is_some_and(|v| v.starts_with("data:image/svg+xml")),
-                    kind: group.kind.clone().into(),
-                    current: group.now.clone().into(),
+                    kind: group.kind.clone(),
+                    current: group.now.clone(),
                     fixed: group.fixed.as_ref().is_some_and(|v| !v.is_empty()),
                     expanded: !self.collapsed.contains(&group.name),
                     search_query: group_query.into(),
-                    count: group.all.len().to_string().into(),
-                    nodes: model(nodes),
+                    count: group.all.len().to_string(),
+                    nodes,
                 });
             }
         } else {
@@ -505,28 +486,20 @@ impl App {
                     })
                     .unwrap_or_else(|| provider.updated_at.clone().unwrap_or_default());
                 groups.push(GroupRow {
-                    name: provider.name.clone().into(),
-                    icon: slint::Image::default(),
+                    name: provider.name.clone(),
+                    icon: String::default(),
                     tint_icon: false,
-                    kind: provider.vehicle_type.clone().into(),
-                    current: current.into(),
+                    kind: provider.vehicle_type.clone(),
+                    current,
                     fixed: false,
                     expanded: !self.collapsed.contains(&provider.name),
-                    search_query: SharedString::default(),
-                    count: provider.proxies.len().to_string().into(),
-                    nodes: model(nodes),
+                    search_query: String::default(),
+                    count: provider.proxies.len().to_string(),
+                    nodes,
                 });
             }
         }
-        // Preserve nested models on unchanged snapshots so a traffic tick doesn't recreate node cards.
-        for (index, group) in groups.iter_mut().enumerate() {
-            if let Some(old) = self.groups.row_data(index)
-                && old.nodes.iter().eq(group.nodes.iter())
-            {
-                group.nodes = old.nodes;
-            }
-        }
-        replace(&self.groups, groups);
+        self.ui.groups.set(groups);
     }
     fn sort_nodes(&self, nodes: &mut [NodeRow]) {
         match self.settings.proxy_sort {
@@ -537,7 +510,7 @@ impl App {
             _ => {}
         }
     }
-    fn render_table(&self, ui: &AppWindow) {
+    fn render_table(&self) {
         let (headers, mut rows, action): (Vec<(&str, f32)>, Vec<TableRow>, &str) =
             match (self.page, self.tab) {
                 (2, 0) => {
@@ -826,7 +799,8 @@ impl App {
                 let key = item
                     .view
                     .cells
-                    .row_data(index)
+                    .get(index)
+                    .cloned()
                     .unwrap_or_default()
                     .to_string();
                 groups.entry(key).or_default().push(item);
@@ -836,35 +810,28 @@ impl App {
         let columns: Vec<_> = headers
             .into_iter()
             .map(|(key, size)| Column {
-                title: self.tr(key).into(),
+                title: self.tr(key),
                 size,
             })
             .collect();
-        let v = ui.global::<ViewData>();
-        v.set_sort_index(self.sort.and_then(|v| i32::try_from(v).ok()).unwrap_or(-1));
-        v.set_sort_descending(self.descending);
-        v.set_table_width(
+        let v = self.ui;
+        v.sort_index
+            .set(self.sort.and_then(|v| i32::try_from(v).ok()).unwrap_or(-1));
+        v.sort_descending.set(self.descending);
+        v.table_width.set(
             columns.iter().map(|c| c.size).sum::<f32>() + if action.is_empty() { 0. } else { 72. },
         );
-        if !v.get_columns().iter().eq(columns.iter().cloned()) {
-            v.set_columns(model(columns));
-        }
-        v.set_row_action(if action.is_empty() {
+        v.columns.set(columns);
+        v.row_action.set(if action.is_empty() {
             "".into()
         } else {
-            self.tr(action).into()
+            self.tr(action)
         });
-        v.set_row_action_icon(if action == "toggleRule" { 15 } else { -1 });
-        v.set_table_status(format!("{} {}", rows.len(), self.tr("total")).into());
-        let mut rows: Vec<_> = rows.into_iter().map(|row| row.view).collect();
-        for (index, item) in rows.iter_mut().enumerate() {
-            if let Some(old) = self.rows.row_data(index)
-                && old.cells.iter().eq(item.cells.iter())
-            {
-                item.cells = old.cells;
-            }
-        }
-        replace(&self.rows, rows);
+        v.row_action_icon
+            .set(if action == "toggleRule" { 15 } else { -1 });
+        v.table_status
+            .set(format!("{} {}", rows.len(), self.tr("total")));
+        v.rows.set(rows.into_iter().map(|row| row.view).collect());
     }
     fn source_name(&self, source: &str) -> String {
         self.settings
@@ -876,24 +843,24 @@ impl App {
     pub(super) fn page_settings_rows(&self) -> Vec<ConfigRow> {
         let edit = |key: &str, label: &str, value: String| ConfigRow {
             key: key.into(),
-            label: self.tr(label).into(),
-            value: value.into(),
+            label: self.tr(label),
+            value,
             kind: 1,
             ..ConfigRow::default()
         };
         let check = |key: &str, label: &str, checked: bool| ConfigRow {
             key: key.into(),
-            label: self.tr(label).into(),
+            label: self.tr(label),
             checked,
             kind: 0,
             ..ConfigRow::default()
         };
         let choice = |key: &str, label: &str, selected: usize, options: &[&str]| ConfigRow {
             key: key.into(),
-            label: self.tr(label).into(),
-            value: self.tr(options.get(selected).copied().unwrap_or("")).into(),
+            label: self.tr(label),
+            value: self.tr(options.get(selected).copied().unwrap_or("")),
             kind: 2,
-            options: strings(options.iter().map(|key| self.tr(key))),
+            options: options.iter().map(|key| self.tr(key)).collect(),
             ..ConfigRow::default()
         };
         let mut rows = match self.page {
@@ -988,17 +955,12 @@ impl App {
                     kind: i32,
                     checked: bool,
                     options: Vec<String>| ConfigRow {
-            choice_index: options
-                .iter()
-                .position(|option| option == &value)
-                .and_then(|index| i32::try_from(index).ok())
-                .unwrap_or(-1),
             key: key.into(),
-            label: self.tr(label).into(),
-            value: value.into(),
+            label: self.tr(label),
+            value,
             kind,
             checked,
-            options: strings(options),
+            options,
         };
         if self.tab == 1 {
             return vec![

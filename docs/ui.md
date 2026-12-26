@@ -32,9 +32,9 @@ TUN 堆栈提供 Mixed、gVisor、System、Mips，规范化核心返回值的大
 
 ## 应用状态
 
-- Slint 在界面线程渲染模型；Tokio 的两个工作线程执行异步请求与订阅。
+- nsh 在界面线程读取 `src/app/model.rs` 中的信号。Tokio 的两个工作线程执行异步请求与订阅。
 - 后台事件通过有界队列传入界面，界面每 50ms 接收、最多每 100ms 提交一次数据变化。
-- 只更新受到事件影响的页面。表格与代理组保留已有模型，逐行更新变动内容。
+- 只更新受到事件影响的页面。表格使用虚拟列表，代理组按名称复用组件。
 - 普通 HTTP 刷新使用请求序号，操作前发出的旧刷新结果会被丢弃。
 - 日志和关闭连接历史有数量限制。暂停保留可筛选、排序的显示快照，实时采集继续运行。
 - 存储工作串行执行；文件原子替换。退出时等待已排队的写入并传播存储错误。
@@ -69,18 +69,19 @@ TUN 堆栈提供 Mixed、gVisor、System、Mips，规范化核心返回值的大
 
 ## 可重复的 UI 验证
 
+Linux 测试需要 Xvfb、xdotool、带 XCB 支持的 Python Pillow、中文字体和 Mihomo。
+使用调试构建时可通过 `NEKODASH_WINDOW_SIZE` 设置初始窗口尺寸。
+
 ```sh
-SLINT_EMIT_DEBUG_INFO=1 cargo build --features slint/mcp --locked
-python3 scripts/ui_smoke.py --mihomo /path/to/mihomo --output target/ui-smoke/desktop
+cargo build --locked
+python3 scripts/ui_smoke.py --mihomo /path/to/mihomo --output target/ui-smoke
 python3 scripts/ui_smoke.py --mihomo /path/to/mihomo --size 390x844 --output target/ui-smoke/mobile
+python3 scripts/ui_log_stress.py --page logs
+python3 scripts/ui_log_stress.py --tun-config --output target/ui-tun
 ```
 
-脚本启动自己的临时核心和回环连接，完成后清理对应子进程。
-它验证错误 Secret 后重试、连接、页面导航、节点选择、普通及 provider 节点独立测速、
-成功提示自动收起、布局边界、规则启用开关、表头鼠标及键盘排序、
-横向滚动后的排序、实时数据重排及排序后的单条连接关闭，
-并保存截图和运行日志。`NEKODASH_WINDOW_SIZE=390x844` 可用于调试构建的窗口尺寸检查。
-
-Android 使用应用库入口和内部数据目录。配置已写入 `Cargo.toml`，可用
-`cargo apk build --lib --target aarch64-linux-android` 构建；设置 Android SDK/NDK 后执行。
-设备运行结果单独记入验证记录。
+脚本启动隔离的虚拟显示、临时核心和回环服务。窄屏回归检查鉴权重试、底部导航、
+更多菜单和配置页。桌面回归还检查节点选择、普通及代理集节点独立测速、组内搜索、
+规则启停、鼠标和键盘排序、排序后按行关闭连接、对话框、日志导出、明暗切换和侧栏展开。
+日志和 TUN 测试使用模拟核心。测试结束保留截图和日志，关闭临时进程。
+坐标与颜色断言基于 1 倍缩放的 GTK 窗口，窄屏测试不覆盖手机输入法或触控行为。

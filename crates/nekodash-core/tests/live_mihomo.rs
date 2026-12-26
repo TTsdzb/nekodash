@@ -184,7 +184,15 @@ rules:
                     ))
                     .into());
                 }
-                if let Ok(version) = client.version().await {
+                // The controller can answer /version before applying its first config.
+                if let Ok(version) = client.version().await
+                    && client.proxies().await?.proxies.contains_key("Test Group")
+                    && client
+                        .proxy_providers()
+                        .await?
+                        .providers
+                        .contains_key("fixture")
+                {
                     return Ok::<_, Box<dyn std::error::Error + Send + Sync>>(version);
                 }
                 tokio::time::sleep(Duration::from_millis(50)).await;

@@ -1,7 +1,7 @@
 # 通信库
 
 `nekodash-core` 在调用者提供的 Tokio runtime 上运行。runtime 需要启用 I/O 和定时器。
-界面将网络工作交给后台 runtime，通过 Slint 事件循环接收结果。
+界面将网络工作交给后台 runtime，在 nsh 界面线程上通过有界事件队列接收结果。
 
 ## 连接和请求
 

@@ -11,9 +11,28 @@
 | macOS Intel | `NekoDash-macos-x86_64.zip` | 同上 |
 | Android arm64 | `NekoDash-android-arm64-v8a.apk` | 在设备上安装 APK |
 
-Linux 在 Ubuntu 22.04 构建，需要 glibc 2.35+、Fontconfig、xkbcommon、
+Linux 在 Ubuntu 24.04 构建，需要 glibc 2.39+、GTK 4.14+、
 Wayland 或 X11 桌面环境及可用的图形驱动。
-macOS 最低版本为 13；Android 最低版本为 9（API 28）。
+macOS 最低版本为 14；Android 最低版本为 9（API 28）。
+
+## 本地构建 Android
+
+安装匹配 Cargo 依赖的 [nsh CLI 0.11.0](https://github.com/longbridge/nsh/releases/tag/v0.11.0)、
+JDK、Python 3.11+、SDK 和 NDK。设置 `ANDROID_HOME`，必要时用 `ANDROID_NDK` 指向本机 NDK。
+nsh 还会编译宿主机的 Rust 组件，Linux 需要 GTK 开发库。签名文件必须保存在仓库外。
+默认使用 `~/workspace/Keystore.jks` 中的 `key0`，可通过 `ANDROID_KEYSTORE`
+和 `ANDROID_KEY_ALIAS` 指定外部签名配置。
+
+```bash
+rustup target add aarch64-linux-android
+nsh component add android
+read -rs -p 'Keystore password: ' ANDROID_KEYSTORE_PASSWORD
+ANDROID_KEYSTORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD" bash scripts/build_android.sh target/nsh-apk/NekoDash.apk
+unset ANDROID_KEYSTORE_PASSWORD
+```
+
+不传输出路径时，脚本在验证通过后复制 APK 到 `dist/`。密钥密码与 keystore 密码不同时，
+另设 `ANDROID_KEY_PASSWORD`，脚本仅在私有临时目录中转换密钥。
 
 ## Android 签名
 
@@ -55,8 +74,8 @@ LOAD 段及 RELRO 末尾满足 16 KB 页面对齐。
 
 1. 更新根 `Cargo.toml` 中的 `package.version`，运行 `cargo check --locked`；
    如果提示锁文件需要更新，运行 `cargo check` 并提交 `Cargo.lock`。
-   APK 的 `versionName` 和 `versionCode` 由 cargo-apk 根据这个版本生成，
-   每次正式更新都应递增版本号。
+   同步更新 `nsh.json` 的 `version` 和 `build`，沿用旧版 Android 的版本编码
+   `(1 << 24) + (major << 16) + (minor << 8) + patch`。构建脚本会检查两处是否一致。
 2. 确认 Core 工作流通过，将版本修改提交并推送。
 3. 创建并推送 tag，例如：
 
@@ -94,8 +113,8 @@ macOS 可使用 `shasum -a 256 <文件>`，Windows 可使用
 
 Rust 固定为 1.98.1，Cargo 依赖使用 `--locked`。
 Android 使用 NDK r29（29.0.14206865）、SDK API 35、Build Tools 35.0.1
-和 cargo-apk 0.10.0。打包脚本位于 `scripts/package_desktop.py`、
-`scripts/build_android.sh` 和 `scripts/sign_android.sh`。
+和 nsh CLI 0.11.0。打包脚本位于 `scripts/package_desktop.py` 与
+`scripts/build_android.sh`。nsh 为 Android 生成独立的 Cargo 工作区和锁文件。
 
 Android 页面对齐依据 [Android 官方文档](https://developer.android.com/guide/practices/page-sizes)，
 签名参数见 [apksigner 文档](https://developer.android.com/tools/apksigner)。

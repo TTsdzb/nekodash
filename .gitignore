@@ -13,3 +13,6 @@
 
 # Python UI test bytecode
 __pycache__/
+
+# Native Shell generated runners and packages
+/.nsh/

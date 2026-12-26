@@ -6,14 +6,12 @@ impl App {
     pub(super) fn invoke(&mut self, action: &str, key: &str, value: &str) {
         match action {
             "endpoints" => {
-                if let Some(ui) = self.ui.upgrade() {
-                    let v = ui.global::<ViewData>();
-                    v.set_show_connect(true);
-                    v.set_edit_id("".into());
-                    v.set_edit_label("".into());
-                    v.set_edit_url("http://127.0.0.1:9090".into());
-                    v.set_edit_secret("".into());
-                }
+                let v = self.ui;
+                v.show_connect.set(true);
+                v.edit_id.set("".into());
+                v.edit_label.set("".into());
+                v.edit_url.set("http://127.0.0.1:9090".into());
+                v.edit_secret.set("".into());
             }
             "switch" => {
                 if let Some(endpoint) = self
@@ -27,15 +25,12 @@ impl App {
                 }
             }
             "edit-endpoint" => {
-                if let (Some(endpoint), Some(ui)) = (
-                    self.store.endpoints().iter().find(|e| e.id() == key),
-                    self.ui.upgrade(),
-                ) {
-                    let v = ui.global::<ViewData>();
-                    v.set_edit_id(endpoint.id().into());
-                    v.set_edit_label(endpoint.label().into());
-                    v.set_edit_url(endpoint.url().as_str().into());
-                    v.set_edit_secret(endpoint.secret().into());
+                if let Some(endpoint) = self.store.endpoints().iter().find(|e| e.id() == key) {
+                    let v = self.ui;
+                    v.edit_id.set(endpoint.id().into());
+                    v.edit_label.set(endpoint.label().into());
+                    v.edit_url.set(endpoint.url().as_str().into());
+                    v.edit_secret.set(endpoint.secret().into());
                 }
             }
             "remove-endpoint" => self.dialog(
@@ -51,37 +46,27 @@ impl App {
                 self.recovering = false;
                 self.connect_candidate = None;
                 self.busy = false;
-                if let Some(ui) = self.ui.upgrade() {
-                    ui.global::<ViewData>().set_connecting(false);
-                    ui.global::<ViewData>()
-                        .set_status(self.tr("disconnected").into());
-                }
+                self.ui.connecting.set(false);
+                self.ui.status.set(self.tr("disconnected"));
             }
             "theme" => {
                 self.settings.dark = !self.settings.dark;
-                if let Some(ui) = self.ui.upgrade() {
-                    ui.global::<Theme>().set_dark(self.settings.dark);
-                }
+                self.ui.dark.set(self.settings.dark);
                 self.save();
             }
             "language" => {
                 self.draft_settings.clear();
-                if let Some(ui) = self.ui.upgrade() {
-                    ui.global::<ViewData>()
-                        .set_setting_rows(model(vec![ConfigRow {
-                            key: "language".into(),
-                            label: self.tr("switchLanguage").into(),
-                            value: self.settings.language.clone().into(),
-                            kind: 2,
-                            options: model(
-                                ["zh", "en", "ru", "ko", "fr", "ja", "fa"]
-                                    .map(SharedString::from)
-                                    .to_vec(),
-                            ),
-                            ..ConfigRow::default()
-                        }]));
-                    ui.global::<ViewData>().set_settings_visible(true);
-                }
+                self.ui.setting_rows.set(vec![ConfigRow {
+                    key: "language".into(),
+                    label: self.tr("switchLanguage"),
+                    value: self.settings.language.clone(),
+                    kind: 2,
+                    options: ["zh", "en", "ru", "ko", "fr", "ja", "fa"]
+                        .map(String::from)
+                        .to_vec(),
+                    ..ConfigRow::default()
+                }]);
+                self.ui.settings_visible.set(true);
             }
             "refresh" => {
                 if self.stream_states.iter().all(|v| *v) {
@@ -298,11 +283,8 @@ impl App {
             "config" => self.config(key, value),
             "page-settings" => {
                 self.draft_settings.clear();
-                if let Some(ui) = self.ui.upgrade() {
-                    ui.global::<ViewData>()
-                        .set_setting_rows(model(self.page_settings_rows()));
-                    ui.global::<ViewData>().set_settings_visible(true);
-                }
+                self.ui.setting_rows.set(self.page_settings_rows());
+                self.ui.settings_visible.set(true);
             }
             "setting" => {
                 self.draft_settings.insert(key.into(), value.into());
@@ -390,9 +372,7 @@ impl App {
                 self.settings = candidate;
                 self.apply_preferences();
                 self.save();
-                if let Some(ui) = self.ui.upgrade() {
-                    ui.global::<ViewData>().set_settings_visible(false);
-                }
+                self.ui.settings_visible.set(false);
                 if logs_changed {
                     self.recover(None);
                 }
@@ -490,10 +470,7 @@ impl App {
                 self.message(&format!("{}: {error}", self.tr("invalidInput")), true);
                 return;
             }
-            if let Some(ui) = self.ui.upgrade() {
-                ui.global::<I18n>()
-                    .set_language(self.settings.language.clone().into());
-            }
+            self.ui.language.set(self.settings.language.clone());
             self.save();
             return;
         }
@@ -576,15 +553,13 @@ impl App {
             key: key.into(),
             token: self.session.current().map(|ctx| ctx.token.clone()),
         });
-        if let Some(ui) = self.ui.upgrade() {
-            let v = ui.global::<ViewData>();
-            v.set_dialog_title(self.tr(title).into());
-            v.set_dialog_body(body.into());
-            v.set_dialog_value(value.into());
-            v.set_dialog_edit(editable);
-            v.set_dialog_confirm(true);
-            v.set_dialog_visible(true);
-        }
+        let v = self.ui;
+        v.dialog_title.set(self.tr(title));
+        v.dialog_body.set(body.into());
+        v.dialog_value.set(value.into());
+        v.dialog_edit.set(editable);
+        v.dialog_confirm.set(true);
+        v.dialog_visible.set(true);
     }
     fn confirm(&mut self, value: &str) {
         let Some(pending) = self.pending.take() else {
@@ -597,9 +572,7 @@ impl App {
         {
             return;
         }
-        if let Some(ui) = self.ui.upgrade() {
-            ui.global::<ViewData>().set_dialog_visible(false);
-        }
+        self.ui.dialog_visible.set(false);
         match pending.action.as_str() {
             "remove-endpoint" => {
                 self.store.remove(&pending.key);
@@ -612,17 +585,13 @@ impl App {
                     self.session.disconnect();
                     self.data = Data::default();
                     self.usage_ready = false;
-                    if let Some(ui) = self.ui.upgrade() {
-                        let view = ui.global::<ViewData>();
-                        view.set_connected(false);
-                        view.set_connecting(false);
-                        view.set_status(self.tr("disconnected").into());
-                    }
+                    let view = self.ui;
+                    view.connected.set(false);
+                    view.connecting.set(false);
+                    view.status.set(self.tr("disconnected"));
                 }
                 self.save();
-                if let Some(ui) = self.ui.upgrade() {
-                    self.render_endpoints(&ui);
-                }
+                self.render_endpoints();
             }
             "close-all" => self.mutate(
                 "close-all",
@@ -691,11 +660,8 @@ impl App {
         }
     }
     fn apply_preferences(&mut self) {
-        if let Some(ui) = self.ui.upgrade() {
-            ui.global::<I18n>()
-                .set_language(self.settings.language.clone().into());
-            ui.global::<Theme>().set_dark(self.settings.dark);
-        }
+        self.ui.language.set(self.settings.language.clone());
+        self.ui.dark.set(self.settings.dark);
         self.mark_dirty();
     }
     pub(super) fn imported(&mut self, kind: &str, result: AppResult<Vec<u8>>) {
@@ -721,9 +687,7 @@ impl App {
                 self.store = backup.endpoints;
                 self.save();
                 self.apply_preferences();
-                if let Some(ui) = self.ui.upgrade() {
-                    self.render_endpoints(&ui);
-                }
+                self.render_endpoints();
                 self.message(&self.tr("saved"), false);
             }
             Ok(_) => {}
@@ -753,16 +717,16 @@ impl App {
                 .map(|v| json!({"time":v.time,"type":v.log.level,"payload":v.log.payload})),
             _ => None,
         };
-        if let (Some(value), Some(ui)) = (value, self.ui.upgrade()) {
+        if let Some(value) = value {
             match serde_json::to_string_pretty(&value) {
                 Ok(text) => {
-                    let v = ui.global::<ViewData>();
-                    v.set_dialog_title(self.tr("details").into());
-                    v.set_dialog_body("".into());
-                    v.set_dialog_value(text.into());
-                    v.set_dialog_edit(false);
-                    v.set_dialog_confirm(false);
-                    v.set_dialog_visible(true);
+                    let v = self.ui;
+                    v.dialog_title.set(self.tr("details"));
+                    v.dialog_body.set("".into());
+                    v.dialog_value.set(text);
+                    v.dialog_edit.set(false);
+                    v.dialog_confirm.set(false);
+                    v.dialog_visible.set(true);
                 }
                 Err(e) => self.message(&e.to_string(), true),
             }
@@ -786,25 +750,13 @@ impl App {
         );
     }
     fn export_rows(&mut self, format: &str) {
-        let rows: Vec<_> = self
-            .rows
-            .iter()
-            .map(|row| row.cells.iter().map(|s| s.to_string()).collect::<Vec<_>>())
-            .collect();
+        let rows = self.ui.rows.get_untracked();
         if format == "csv" {
-            let headers = self
-                .ui
-                .upgrade()
-                .map(|ui| {
-                    ui.global::<ViewData>()
-                        .get_columns()
-                        .iter()
-                        .map(|v| v.title.to_string())
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
+            let headers = self.ui.columns.with_untracked(|cols| {
+                cols.iter().map(|col| col.title.clone()).collect::<Vec<_>>()
+            });
             let csv = std::iter::once(headers)
-                .chain(rows)
+                .chain(rows.into_iter().map(|row| row.cells))
                 .map(|row| {
                     row.iter()
                         .map(|cell| format!("\"{}\"", cell.replace('"', "\"\"")))
@@ -821,7 +773,7 @@ impl App {
                 ),
             );
         } else {
-            let records: Vec<Value> = self.rows.iter().filter_map(|row| {
+            let records: Vec<Value> = rows.iter().filter_map(|row| {
                 let key=row.key.as_str();
                 match self.page {
                     3 => {
@@ -902,10 +854,8 @@ impl App {
             Ok(mut batch) => {
                 self.batch_cancel = Some(context.cancel);
                 let tx = self.tx.clone();
-                if let Some(ui) = self.ui.upgrade() {
-                    ui.global::<ViewData>().set_testing(true);
-                    ui.global::<ViewData>().set_progress("".into());
-                }
+                self.ui.testing.set(true);
+                self.ui.progress.set("".into());
                 self.runtime.spawn(async move {
                     while let Some(event) = batch.recv().await {
                         if tx.send(Event::Batch(event)).await.is_err() {

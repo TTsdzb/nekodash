@@ -1,0 +1,191 @@
+use nsh_core::prelude::{Signal, signal};
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(super) struct EndpointRow {
+    pub id: String,
+    pub label: String,
+    pub url: String,
+    pub selected: bool,
+}
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(super) struct Stat {
+    pub label: String,
+    pub value: String,
+    pub icon: i32,
+}
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(super) struct NodeRow {
+    pub name: String,
+    pub kind: String,
+    pub delay: String,
+    pub latency: i32,
+    pub selected: bool,
+    pub udp: bool,
+}
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(super) struct GroupRow {
+    pub name: String,
+    pub icon: String,
+    pub tint_icon: bool,
+    pub kind: String,
+    pub current: String,
+    pub fixed: bool,
+    pub expanded: bool,
+    pub search_query: String,
+    pub count: String,
+    pub nodes: Vec<NodeRow>,
+}
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(super) struct Column {
+    pub title: String,
+    pub size: f32,
+}
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(super) struct DataRow {
+    pub key: String,
+    pub cells: Vec<String>,
+    pub active: bool,
+}
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(super) struct ChartSeries {
+    pub label: String,
+    pub path: String,
+    pub color_index: i32,
+}
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(super) struct ChartRow {
+    pub kind: i32,
+    pub title: String,
+    pub series: Vec<ChartSeries>,
+    pub maximum: String,
+    pub footer: String,
+}
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(super) struct ConfigRow {
+    pub key: String,
+    pub label: String,
+    pub value: String,
+    pub kind: i32,
+    pub checked: bool,
+    pub options: Vec<String>,
+}
+#[derive(Clone, Copy)]
+pub(super) struct ViewData {
+    pub dark: Signal<bool>,
+    pub language: Signal<String>,
+    pub page: Signal<i32>,
+    pub connected: Signal<bool>,
+    pub connecting: Signal<bool>,
+    pub show_connect: Signal<bool>,
+    pub sidebar_expanded: Signal<bool>,
+    pub endpoint_label: Signal<String>,
+    pub endpoint_url: Signal<String>,
+    pub version: Signal<String>,
+    pub status: Signal<String>,
+    pub message: Signal<String>,
+    pub message_error: Signal<bool>,
+    pub endpoints: Signal<Vec<EndpointRow>>,
+    pub stats: Signal<Vec<Stat>>,
+    pub charts: Signal<Vec<ChartRow>>,
+    pub groups: Signal<Vec<GroupRow>>,
+    pub columns: Signal<Vec<Column>>,
+    pub rows: Signal<Vec<DataRow>>,
+    pub table_width: Signal<f32>,
+    pub table_row_height: Signal<f32>,
+    pub row_action: Signal<String>,
+    pub row_action_icon: Signal<i32>,
+    pub config_rows: Signal<Vec<ConfigRow>>,
+    pub search: Signal<String>,
+    pub tab: Signal<i32>,
+    pub display_mode: Signal<i32>,
+    pub sort_index: Signal<i32>,
+    pub sort_descending: Signal<bool>,
+    pub mode_index: Signal<i32>,
+    pub count: Signal<String>,
+    pub secondary_count: Signal<String>,
+    pub progress: Signal<String>,
+    pub testing: Signal<bool>,
+    pub paused: Signal<bool>,
+    pub table_status: Signal<String>,
+    pub dialog_title: Signal<String>,
+    pub dialog_body: Signal<String>,
+    pub dialog_value: Signal<String>,
+    pub dialog_edit: Signal<bool>,
+    pub dialog_confirm: Signal<bool>,
+    pub dialog_visible: Signal<bool>,
+    pub dns_name: Signal<String>,
+    pub dns_type: Signal<String>,
+    pub dns_result: Signal<String>,
+    pub edit_id: Signal<String>,
+    pub edit_label: Signal<String>,
+    pub edit_url: Signal<String>,
+    pub edit_secret: Signal<String>,
+    pub busy: Signal<bool>,
+    pub filter_index: Signal<i32>,
+    pub filter_options: Signal<Vec<String>>,
+    pub group_index: Signal<i32>,
+    pub group_options: Signal<Vec<String>>,
+    pub setting_rows: Signal<Vec<ConfigRow>>,
+    pub settings_visible: Signal<bool>,
+}
+impl Default for ViewData {
+    fn default() -> Self {
+        Self {
+            dark: signal(true),
+            language: signal("zh".into()),
+            page: signal(0),
+            connected: signal(false),
+            connecting: signal(false),
+            show_connect: signal(false),
+            sidebar_expanded: signal(false),
+            endpoint_label: signal(Default::default()),
+            endpoint_url: signal(Default::default()),
+            version: signal(Default::default()),
+            status: signal("".into()),
+            message: signal(Default::default()),
+            message_error: signal(false),
+            endpoints: signal(Default::default()),
+            stats: signal(Default::default()),
+            charts: signal(Default::default()),
+            groups: signal(Default::default()),
+            columns: signal(Default::default()),
+            rows: signal(Default::default()),
+            table_width: signal(900.),
+            table_row_height: signal(44.),
+            row_action: signal(Default::default()),
+            row_action_icon: signal(-1),
+            config_rows: signal(Default::default()),
+            search: signal(Default::default()),
+            tab: signal(0),
+            display_mode: signal(0),
+            sort_index: signal(-1),
+            sort_descending: signal(false),
+            mode_index: signal(0),
+            count: signal(Default::default()),
+            secondary_count: signal(Default::default()),
+            progress: signal(Default::default()),
+            testing: signal(false),
+            paused: signal(false),
+            table_status: signal(Default::default()),
+            dialog_title: signal(Default::default()),
+            dialog_body: signal(Default::default()),
+            dialog_value: signal(Default::default()),
+            dialog_edit: signal(false),
+            dialog_confirm: signal(false),
+            dialog_visible: signal(false),
+            dns_name: signal(Default::default()),
+            dns_type: signal("A".into()),
+            dns_result: signal(Default::default()),
+            edit_id: signal(Default::default()),
+            edit_label: signal(Default::default()),
+            edit_url: signal("http://127.0.0.1:9090".into()),
+            edit_secret: signal(Default::default()),
+            busy: signal(false),
+            filter_index: signal(0),
+            filter_options: signal(Default::default()),
+            group_index: signal(0),
+            group_options: signal(Default::default()),
+            setting_rows: signal(Default::default()),
+            settings_visible: signal(false),
+        }
+    }
+}

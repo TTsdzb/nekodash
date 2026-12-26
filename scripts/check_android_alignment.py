@@ -12,7 +12,7 @@ def main():
     args = parser.parse_args()
     with zipfile.ZipFile(args.apk) as apk:
         libraries = [name for name in apk.namelist() if name.endswith(".so")]
-        if "lib/arm64-v8a/libnekodash.so" not in libraries:
+        if "lib/arm64-v8a/libnsh.so" not in libraries:
             raise SystemExit("Missing arm64 NekoDash library in APK")
         for name in libraries:
             data = apk.read(name)
